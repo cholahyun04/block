@@ -37,7 +37,7 @@ public sealed class BlockPuzzle : MonoBehaviour
         boardView = GetComponent<BlockBoardView>();
         boardView.Initialize(width, height);
         hud = GetComponent<BlockPuzzleHud>();
-        hud.Initialize(StartRound, nickname, nicknameFont);
+        hud.Initialize(StartRound, RefreshRanking, nickname, nicknameFont);
         StartRound();
     }
 
@@ -114,16 +114,35 @@ public sealed class BlockPuzzle : MonoBehaviour
         if (board.Score <= 0)
         {
             hud.SetRecordStatus("1점부터 기록을 저장합니다.");
+            RefreshRanking();
             return;
         }
 
         BlockBoard finishedBoard = board;
         hud.SetRecordStatus("기록 저장 중…");
+        hud.SetRankingLoading();
         StartCoroutine(connection.UploadScore(nickname, finishedBoard.Score, problem =>
         {
             // 새 판을 시작한 뒤에는 이전 판의 저장 응답을 화면에 표시하지 않는다.
+            if (board != finishedBoard)
+                return;
+
+            hud.SetRecordStatus(problem == null ? "기록 저장 완료" : $"기록 저장 실패\n{problem}", problem != null);
+            RefreshRanking();
+        }));
+    }
+
+    private void RefreshRanking()
+    {
+        if (board == null || !board.GameOver)
+            return;
+
+        BlockBoard finishedBoard = board;
+        hud.SetRankingLoading();
+        StartCoroutine(connection.LoadRanking((ranking, problem) =>
+        {
             if (board == finishedBoard)
-                hud.SetRecordStatus(problem == null ? "기록 저장 완료" : $"기록 저장 실패\n{problem}", problem != null);
+                hud.SetRankingResult(ranking, problem);
         }));
     }
 

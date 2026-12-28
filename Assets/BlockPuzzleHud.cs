@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
@@ -10,22 +11,42 @@ public sealed class BlockPuzzleHud : MonoBehaviour
     private const float SidebarHeight = 360f;
     internal const float SidebarHeightPerWidth = SidebarHeight / SidebarWidth;
     private const float PreviewCellSize = 32f;
+    private const float ResultWidth = 372f;
+    private const float ResultHeight = 320f;
+    private const float RankingWidth = 420f;
+    private const float RankingHeight = 456f;
+    private const float CardGap = 16f;
     private static readonly Color PanelColor = new Color32(25, 35, 53, 255);
     private static readonly Color InsetColor = new Color32(15, 23, 38, 255);
     private static readonly Color LabelColor = new Color32(183, 200, 226, 255);
     private static readonly Color AccentColor = new Color32(93, 221, 233, 255);
+    private static readonly Color OwnRankColor = new Color32(255, 210, 86, 255);
+    private static readonly Color ErrorColor = new Color32(255, 168, 163, 255);
 
     private readonly Image[] previewCells = new Image[BlockBoard.BlockSize];
+    private readonly RankingRow[] rankingRows = new RankingRow[SupabaseConnection.RankingLimit];
     private RectTransform sidebar;
+    private RectTransform resultGroup;
     private RectTransform resultCard;
+    private RectTransform rankingCard;
     private Image resultBackdrop;
     private Text scoreValue;
     private Text linesValue;
     private Text finalScoreValue;
     private Text recordStatus;
+    private Text rankingStatus;
+    private Button refreshRankingButton;
     private Font font;
 
-    internal void Initialize(UnityAction restart, string nickname, Font nicknameFont)
+    private sealed class RankingRow
+    {
+        public GameObject Container;
+        public Text Rank;
+        public Text Nickname;
+        public Text Score;
+    }
+
+    internal void Initialize(UnityAction restart, UnityAction refreshRanking, string nickname, Font nicknameFont)
     {
         font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         RectTransform canvasRoot = CreateRect("Puzzle HUD", transform, Vector2.zero, Vector2.zero);
@@ -47,7 +68,7 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         playerName.rectTransform.sizeDelta = new Vector2(-32f, 34f);
 
         BuildSidebar(canvasRoot);
-        BuildResultScreen(canvasRoot, restart, nicknameFont);
+        BuildResultScreen(canvasRoot, restart, refreshRanking, nicknameFont);
     }
 
     internal void Layout(Vector2 sidebarTopLeft, float sidebarViewportWidth)
@@ -56,14 +77,57 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         float sidebarScale = Screen.width * sidebarViewportWidth / SidebarWidth;
         sidebar.localScale = new Vector3(sidebarScale, sidebarScale, 1f);
 
-        float resultScale = Mathf.Min(1.6f, Mathf.Min(Screen.width / 420f, Screen.height / 380f));
-        resultCard.localScale = new Vector3(resultScale, resultScale, 1f);
+        bool stacked = Screen.height > Screen.width;
+        float groupWidth = stacked ? RankingWidth : ResultWidth + CardGap + RankingWidth;
+        float groupHeight = stacked ? ResultHeight + CardGap + RankingHeight : RankingHeight;
+        resultGroup.sizeDelta = new Vector2(groupWidth, groupHeight);
+        resultCard.anchoredPosition = stacked
+            ? new Vector2((RankingWidth - ResultWidth) / 2f, 0)
+            : new Vector2(0, (ResultHeight - groupHeight) / 2f);
+        rankingCard.anchoredPosition = stacked
+            ? new Vector2(0, -ResultHeight - CardGap)
+            : new Vector2(ResultWidth + CardGap, 0);
+        float resultScale = Mathf.Min(1.6f, Mathf.Min(Screen.width / (groupWidth + 48f), Screen.height / (groupHeight + 40f)));
+        resultGroup.localScale = new Vector3(resultScale, resultScale, 1f);
     }
 
     internal void SetRecordStatus(string message, bool failed = false)
     {
         recordStatus.text = message;
-        recordStatus.color = failed ? new Color32(255, 168, 163, 255) : LabelColor;
+        recordStatus.color = failed ? ErrorColor : LabelColor;
+    }
+
+    internal void SetRankingLoading()
+    {
+        foreach (RankingRow row in rankingRows)
+            row.Container.SetActive(false);
+
+        rankingStatus.color = LabelColor;
+        rankingStatus.text = "랭킹 불러오는 중…";
+        refreshRankingButton.interactable = false;
+    }
+
+    internal void SetRankingResult(IReadOnlyList<SupabaseConnection.RankingEntry> ranking, string problem)
+    {
+        int count = ranking?.Count ?? 0;
+        for (int index = 0; index < rankingRows.Length; index++)
+        {
+            RankingRow row = rankingRows[index];
+            row.Container.SetActive(index < count);
+            if (index >= count)
+                continue;
+
+            SupabaseConnection.RankingEntry entry = ranking[index];
+            row.Nickname.text = string.IsNullOrWhiteSpace(entry.nickname) ? "플레이어" : entry.nickname;
+            row.Score.text = entry.score.ToString("N0");
+            row.Rank.color = row.Nickname.color = row.Score.color = entry.IsOwn ? OwnRankColor : Color.white;
+        }
+
+        rankingStatus.color = problem == null ? LabelColor : ErrorColor;
+        rankingStatus.text = problem != null
+            ? $"랭킹을 불러오지 못했습니다.\n{problem}"
+            : count == 0 ? "등록된 기록이 없습니다." : string.Empty;
+        refreshRankingButton.interactable = true;
     }
 
     internal void Refresh(BlockBoard board)
@@ -118,7 +182,7 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         }
     }
 
-    private void BuildResultScreen(RectTransform canvasRoot, UnityAction restart, Font koreanFont)
+    private void BuildResultScreen(RectTransform canvasRoot, UnityAction restart, UnityAction refreshRanking, Font koreanFont)
     {
         resultBackdrop = CreateImage("Result Backdrop", canvasRoot, 0, 0, 0, 0, new Color32(7, 12, 22, 218));
         resultBackdrop.raycastTarget = true;
@@ -126,11 +190,10 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         resultBackdrop.rectTransform.anchorMax = Vector2.one;
         resultBackdrop.rectTransform.offsetMin = resultBackdrop.rectTransform.offsetMax = Vector2.zero;
 
-        resultCard = CreateImage("Result Card", resultBackdrop.rectTransform, 0, 0, 372, 320, PanelColor).rectTransform;
-        resultCard.anchorMin = resultCard.anchorMax = new Vector2(0.5f, 0.5f);
-        resultCard.pivot = new Vector2(0.5f, 0.5f);
-        resultCard.anchoredPosition = Vector2.zero;
-        CreateImage("Top Accent", resultCard, 0, 0, 372, 5, AccentColor);
+        resultGroup = CreateRect("Result Layout", resultBackdrop.rectTransform, Vector2.zero, Vector2.zero);
+        resultGroup.anchorMin = resultGroup.anchorMax = resultGroup.pivot = new Vector2(0.5f, 0.5f);
+        resultCard = CreateImage("Result Card", resultGroup, 0, 0, ResultWidth, ResultHeight, PanelColor).rectTransform;
+        CreateImage("Top Accent", resultCard, 0, 0, ResultWidth, 5, AccentColor);
         CreateLabel("GAME OVER", resultCard, 24, 25, 324, 46, 34, Color.white, true);
         CreateLabel("FINAL SCORE", resultCard, 24, 90, 324, 24, 20, LabelColor, true);
         finalScoreValue = CreateLabel("0", resultCard, 24, 118, 324, 60, 48, Color.white, true);
@@ -145,7 +208,55 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         button.targetGraphic = buttonImage;
         button.onClick.AddListener(restart);
         CreateLabel("RESTART", buttonImage.rectTransform, 0, 0, 320, 52, 23, InsetColor, true);
+        BuildRankingCard(refreshRanking, koreanFont);
         resultBackdrop.gameObject.SetActive(false);
+    }
+
+    private void BuildRankingCard(UnityAction refreshRanking, Font koreanFont)
+    {
+        rankingCard = CreateImage("Ranking Card", resultGroup, 0, 0, RankingWidth, RankingHeight, PanelColor).rectTransform;
+        CreateImage("Top Accent", rankingCard, 0, 0, RankingWidth, 5, AccentColor);
+        CreateRankingLabel("랭킹 TOP 10", rankingCard, 22, 16, 240, 42, 26, Color.white, koreanFont);
+
+        Image refreshImage = CreateImage("Refresh Ranking", rankingCard, 289, 19, 109, 36, AccentColor);
+        refreshImage.raycastTarget = true;
+        refreshRankingButton = refreshImage.gameObject.AddComponent<Button>();
+        refreshRankingButton.targetGraphic = refreshImage;
+        refreshRankingButton.onClick.AddListener(refreshRanking);
+        Text refreshLabel = CreateRankingLabel("새로고침", refreshImage.rectTransform, 0, 0, 109, 36, 16, InsetColor, koreanFont);
+        refreshLabel.alignment = TextAnchor.MiddleCenter;
+
+        CreateRankingLabel("순위", rankingCard, 22, 68, 52, 27, 16, LabelColor, koreanFont);
+        CreateRankingLabel("닉네임", rankingCard, 79, 68, 215, 27, 16, LabelColor, koreanFont);
+        Text scoreHeader = CreateRankingLabel("점수", rankingCard, 299, 68, 99, 27, 16, LabelColor, koreanFont);
+        scoreHeader.alignment = TextAnchor.MiddleRight;
+        CreateImage("Ranking Divider", rankingCard, 22, 98, 376, 1, LabelColor);
+
+        for (int index = 0; index < rankingRows.Length; index++)
+        {
+            RectTransform row = CreateRect($"Rank {index + 1}", rankingCard, new Vector2(0, -105 - index * 28), new Vector2(RankingWidth, 28));
+            var labels = new RankingRow
+            {
+                Container = row.gameObject,
+                Rank = CreateRankingLabel((index + 1).ToString(), row, 22, 0, 52, 28, 17, Color.white, koreanFont),
+                Nickname = CreateRankingLabel(string.Empty, row, 79, 0, 215, 28, 17, Color.white, koreanFont),
+                Score = CreateRankingLabel(string.Empty, row, 299, 0, 99, 28, 17, Color.white, koreanFont)
+            };
+            labels.Score.alignment = TextAnchor.MiddleRight;
+            labels.Container.SetActive(false);
+            rankingRows[index] = labels;
+        }
+
+        rankingStatus = CreateRankingLabel(string.Empty, rankingCard, 22, 392, 376, 51, 16, LabelColor, koreanFont);
+    }
+
+    private Text CreateRankingLabel(string text, RectTransform parent, float x, float y, float width, float height,
+        int fontSize, Color color, Font koreanFont)
+    {
+        Text label = CreateLabel(text, parent, x, y, width, height, fontSize, color);
+        label.font = koreanFont;
+        label.supportRichText = false;
+        return label;
     }
 
     private Text CreateLabel(string content, RectTransform parent, float x, float y, float width, float height,

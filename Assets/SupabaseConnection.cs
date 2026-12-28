@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -11,6 +12,7 @@ public sealed class SupabaseConnection : MonoBehaviour
     private const string SignUpPath = "/auth/v1/signup";
     private const string SignInPath = "/auth/v1/token?grant_type=password";
     private const string ScoresPath = "/rest/v1/scores";
+    internal const int RankingLimit = 10;
 
     [SerializeField, InspectorName("Project URL"), Tooltip("Supabase 프로젝트의 기본 HTTPS 주소")]
     private string projectUrl;
@@ -19,6 +21,7 @@ public sealed class SupabaseConnection : MonoBehaviour
     [SerializeField, Min(1)] private int timeoutSeconds = 10;
 
     private string userAccessToken;
+    private Guid? signedInUserId;
 
     [Serializable]
     private sealed class Credentials
@@ -62,6 +65,21 @@ public sealed class SupabaseConnection : MonoBehaviour
     {
         public string nickname;
         public int score;
+    }
+
+    [Serializable]
+    internal sealed class RankingEntry
+    {
+        public string user_id;
+        public string nickname;
+        public int score;
+        internal bool IsOwn { get; set; }
+    }
+
+    [Serializable]
+    private sealed class RankingPage
+    {
+        public RankingEntry[] entries;
     }
 
     private IEnumerator Start()
@@ -121,9 +139,80 @@ public sealed class SupabaseConnection : MonoBehaviour
             }
 
             userAccessToken = response.access_token;
+            signedInUserId = Guid.TryParse(response.user.id, out Guid userId) ? userId : (Guid?)null;
             string nickname = response.user.user_metadata?.nickname;
             completed(string.IsNullOrWhiteSpace(nickname) ? "플레이어" : nickname.Trim(), null);
         });
+    }
+
+    internal IEnumerator LoadRanking(Action<IReadOnlyList<RankingEntry>, string> completed)
+    {
+        if (!TryGetConfiguration(out Uri projectUri, out string apiKey, out string problem))
+        {
+            completed(null, problem);
+            yield break;
+        }
+
+        var ranking = new List<RankingEntry>(RankingLimit);
+        var rankedUsers = new HashSet<Guid>();
+        string rankingQuery = $"{ScoresPath}?select=user_id,nickname,score&order=score.desc,id.asc&limit={RankingLimit}";
+        while (ranking.Count < RankingLimit)
+        {
+            // 이미 순위에 든 계정을 제외해 같은 계정의 기록을 여러 번 읽지 않는다.
+            string path = rankedUsers.Count == 0
+                ? rankingQuery
+                : $"{rankingQuery}&user_id=not.in.({string.Join(",", rankedUsers)})";
+
+            using UnityWebRequest request = CreateRequest(projectUri, path, UnityWebRequest.kHttpVerbGET, apiKey);
+            request.SetRequestHeader("Accept-Profile", "public");
+            yield return request.SendWebRequest();
+
+            if (request.result != UnityWebRequest.Result.Success || request.responseCode < 200 || request.responseCode >= 300)
+            {
+                completed(null, request.responseCode switch
+                {
+                    0 => "서버에 연결하지 못했습니다.",
+                    401 or 403 => "점수 표를 읽을 권한이 없습니다.",
+                    404 => "서버에서 점수 표를 찾을 수 없습니다.",
+                    429 => "요청이 너무 많습니다. 잠시 뒤 다시 시도해 주세요.",
+                    _ => $"서버에서 오류가 발생했습니다. (HTTP {request.responseCode})"
+                });
+                yield break;
+            }
+
+            string json = request.downloadHandler.text?.Trim();
+            RankingPage page = json != null && json.StartsWith("[", StringComparison.Ordinal)
+                ? ReadJson<RankingPage>("{\"entries\":" + json + "}")
+                : null;
+            if (page?.entries == null)
+            {
+                completed(null, "서버의 랭킹 응답을 읽을 수 없습니다.");
+                yield break;
+            }
+
+            if (page.entries.Length == 0)
+                break;
+
+            int previousCount = ranking.Count;
+            foreach (RankingEntry entry in page.entries)
+            {
+                if (entry == null || !Guid.TryParse(entry.user_id, out Guid userId) || !rankedUsers.Add(userId))
+                    continue;
+
+                entry.IsOwn = signedInUserId == userId;
+                ranking.Add(entry);
+                if (ranking.Count == RankingLimit)
+                    break;
+            }
+
+            if (previousCount == ranking.Count)
+            {
+                completed(null, "서버의 랭킹 기록을 확인할 수 없습니다.");
+                yield break;
+            }
+        }
+
+        completed(ranking, null);
     }
 
     internal IEnumerator UploadScore(string nickname, int score, Action<string> completed)
@@ -183,21 +272,21 @@ public sealed class SupabaseConnection : MonoBehaviour
         using UnityWebRequest request = CreateRequest(projectUri, path, UnityWebRequest.kHttpVerbPOST, apiKey, json);
         yield return request.SendWebRequest();
 
-        AuthResponse response = ReadAuthResponse(request.downloadHandler.text);
+        AuthResponse response = ReadJson<AuthResponse>(request.downloadHandler.text);
         if (request.result != UnityWebRequest.Result.Success || request.responseCode < 200 || request.responseCode >= 300)
             problem = GetAuthFailure(response?.error_code, request.responseCode);
 
         completed(response, problem);
     }
 
-    private static AuthResponse ReadAuthResponse(string json)
+    private static T ReadJson<T>(string json) where T : class
     {
         if (string.IsNullOrWhiteSpace(json))
             return null;
 
         try
         {
-            return JsonUtility.FromJson<AuthResponse>(json);
+            return JsonUtility.FromJson<T>(json);
         }
         catch (ArgumentException)
         {
