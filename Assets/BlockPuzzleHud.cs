@@ -24,7 +24,7 @@ public sealed class BlockPuzzleHud : MonoBehaviour
     private Text finalScoreValue;
     private Font font;
 
-    internal void Initialize(UnityAction restart)
+    internal void Initialize(UnityAction restart, string nickname, Font nicknameFont)
     {
         font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         RectTransform canvasRoot = CreateRect("Puzzle HUD", transform, Vector2.zero, Vector2.zero);
@@ -37,6 +37,13 @@ public sealed class BlockPuzzleHud : MonoBehaviour
             var eventSystem = new GameObject("Puzzle Event System", typeof(EventSystem), typeof(InputSystemUIInputModule));
             eventSystem.transform.SetParent(transform, false);
         }
+
+        Text playerName = CreateLabel(nickname, canvasRoot, 20, 12, 290, 34, 22, Color.white);
+        playerName.font = nicknameFont;
+        playerName.supportRichText = false;
+        playerName.rectTransform.anchorMin = new Vector2(0f, 1f);
+        playerName.rectTransform.anchorMax = new Vector2(0.47f, 1f);
+        playerName.rectTransform.sizeDelta = new Vector2(-32f, 34f);
 
         BuildSidebar(canvasRoot);
         BuildResultScreen(canvasRoot, restart);

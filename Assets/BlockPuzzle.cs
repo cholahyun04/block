@@ -25,12 +25,15 @@ public sealed class BlockPuzzle : MonoBehaviour
     private float moveRepeatTime;
     private int moveDirection;
 
-    private void Start()
+    internal void BeginSession(string nickname, Font nicknameFont)
     {
+        if (board != null)
+            return;
+
         boardView = GetComponent<BlockBoardView>();
         boardView.Initialize(width, height);
         hud = GetComponent<BlockPuzzleHud>();
-        hud.Initialize(StartRound);
+        hud.Initialize(StartRound, nickname, nicknameFont);
         StartRound();
     }
 
@@ -46,13 +49,16 @@ public sealed class BlockPuzzle : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (board == null)
+            return;
+
         boardView.FitCamera();
         hud.Layout(boardView.GetHudTopLeftInViewport(), boardView.GetHudViewportWidth());
     }
 
     private void Update()
     {
-        if (board.GameOver)
+        if (board == null || board.GameOver)
             return;
 
         Keyboard keyboard = Keyboard.current;

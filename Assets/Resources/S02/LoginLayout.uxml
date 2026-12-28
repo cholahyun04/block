@@ -1,0 +1,17 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:VisualElement class="login-screen">
+        <ui:VisualElement class="login-card">
+            <ui:Label text="로그인" class="login-title" />
+            <ui:VisualElement name="controls">
+                <ui:TextField name="email" label="이메일" />
+                <ui:TextField name="password" label="비밀번호" />
+                <ui:TextField name="nickname" label="닉네임 (회원가입)" max-length="24" />
+                <ui:VisualElement class="login-actions">
+                    <ui:Button name="sign-up" text="회원가입" class="sign-up" />
+                    <ui:Button name="sign-in" text="로그인" class="sign-in" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:Label name="status" class="status" />
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>
