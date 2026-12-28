@@ -16,6 +16,9 @@ public sealed class BlockPuzzleHud : MonoBehaviour
     private const float RankingWidth = 420f;
     private const float RankingHeight = 456f;
     private const float CardGap = 16f;
+    private const float ProfileLeft = 20f;
+    private const float ProfileWidth = 330f;
+    private const float ProfileBottom = 88f;
     private static readonly Color PanelColor = new Color32(25, 35, 53, 255);
     private static readonly Color InsetColor = new Color32(15, 23, 38, 255);
     private static readonly Color LabelColor = new Color32(183, 200, 226, 255);
@@ -36,7 +39,11 @@ public sealed class BlockPuzzleHud : MonoBehaviour
     private Text recordStatus;
     private Text rankingStatus;
     private Button refreshRankingButton;
+    private Text cloudSaveValues;
+    private Text cloudSaveStatus;
     private Font font;
+
+    internal Vector2 ProfileBounds => new Vector2(Mathf.Min(ProfileLeft + ProfileWidth, Screen.width - 16f), ProfileBottom);
 
     private sealed class RankingRow
     {
@@ -67,12 +74,21 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         playerName.rectTransform.anchorMax = new Vector2(0.47f, 1f);
         playerName.rectTransform.sizeDelta = new Vector2(-32f, 34f);
 
+        cloudSaveValues = CreateLabel(string.Empty, canvasRoot, ProfileLeft, 44, ProfileWidth, 23, 16, LabelColor);
+        cloudSaveValues.font = nicknameFont;
+        cloudSaveStatus = CreateLabel(string.Empty, canvasRoot, ProfileLeft, 66, ProfileWidth, 21, 14, LabelColor);
+        cloudSaveStatus.font = nicknameFont;
+        SetCloudSave(null);
+
         BuildSidebar(canvasRoot);
         BuildResultScreen(canvasRoot, restart, refreshRanking, nicknameFont);
     }
 
     internal void Layout(Vector2 sidebarTopLeft, float sidebarViewportWidth)
     {
+        float profileWidth = Mathf.Max(1f, ProfileBounds.x - ProfileLeft);
+        cloudSaveValues.rectTransform.sizeDelta = new Vector2(profileWidth, 23f);
+        cloudSaveStatus.rectTransform.sizeDelta = new Vector2(profileWidth, 21f);
         sidebar.anchorMin = sidebar.anchorMax = sidebarTopLeft;
         float sidebarScale = Screen.width * sidebarViewportWidth / SidebarWidth;
         sidebar.localScale = new Vector3(sidebarScale, sidebarScale, 1f);
@@ -89,6 +105,20 @@ public sealed class BlockPuzzleHud : MonoBehaviour
             : new Vector2(ResultWidth + CardGap, 0);
         float resultScale = Mathf.Min(1.6f, Mathf.Min(Screen.width / (groupWidth + 48f), Screen.height / (groupHeight + 40f)));
         resultGroup.localScale = new Vector3(resultScale, resultScale, 1f);
+    }
+
+    internal void SetCloudSave(SupabaseConnection.CloudSave save)
+    {
+        int bestScore = save?.best_score ?? 0;
+        int playCount = save?.play_count ?? 0;
+        int totalLines = save?.total_lines ?? 0;
+        cloudSaveValues.text = $"최고 점수 {bestScore:N0}  ·  판 수 {playCount:N0}  ·  지운 줄 수 {totalLines:N0}";
+    }
+
+    internal void SetCloudSaveStatus(string message, bool failed = false)
+    {
+        cloudSaveStatus.text = message;
+        cloudSaveStatus.color = failed ? ErrorColor : LabelColor;
     }
 
     internal void SetRecordStatus(string message, bool failed = false)

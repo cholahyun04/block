@@ -46,6 +46,6 @@
 | [Assets/BlockBoardView.cs](BlockBoardView.cs) | Quad 칸과 테두리를 그리며 카메라 크기와 게임 오버 표시를 관리한다. |
 | [Assets/BlockPuzzle.cs](BlockPuzzle.cs) | 방향키와 Space 입력, 자동 낙하 시간과 화면 갱신을 처리한다. |
 | [Assets/BlockPuzzleHud.cs](BlockPuzzleHud.cs) | 점수와 삭제 줄 수, 다음 블록, 게임 오버 결과와 다시 시작 버튼을 표시한다. |
-| [Assets/SupabaseConnection.cs](SupabaseConnection.cs) | Supabase 연결 확인, 회원가입, 로그인, 점수 저장과 랭킹 조회를 처리한다. |
+| [Assets/SupabaseConnection.cs](SupabaseConnection.cs) | Supabase 연결 확인, 회원가입, 로그인, 점수·랭킹과 내 기록 요청을 처리한다. |
 | [Assets/SupabaseLogin.cs](SupabaseLogin.cs) | 회원가입과 로그인 폼을 표시하고 로그인에 성공하면 퍼즐을 시작한다. |
 

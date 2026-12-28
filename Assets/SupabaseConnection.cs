@@ -12,6 +12,9 @@ public sealed class SupabaseConnection : MonoBehaviour
     private const string SignUpPath = "/auth/v1/signup";
     private const string SignInPath = "/auth/v1/token?grant_type=password";
     private const string ScoresPath = "/rest/v1/scores";
+    private const string SavesPath = "/rest/v1/saves";
+    private const string SaveColumns = "nickname,best_score,play_count,total_lines";
+    private const int SaveAttempts = 4;
     internal const int RankingLimit = 10;
 
     [SerializeField, InspectorName("Project URL"), Tooltip("Supabase 프로젝트의 기본 HTTPS 주소")]
@@ -80,6 +83,21 @@ public sealed class SupabaseConnection : MonoBehaviour
     private sealed class RankingPage
     {
         public RankingEntry[] entries;
+    }
+
+    [Serializable]
+    internal sealed class CloudSave
+    {
+        public string nickname;
+        public int best_score;
+        public int play_count;
+        public int total_lines;
+    }
+
+    [Serializable]
+    private sealed class SavePage
+    {
+        public CloudSave[] entries;
     }
 
     private IEnumerator Start()
@@ -180,10 +198,7 @@ public sealed class SupabaseConnection : MonoBehaviour
                 yield break;
             }
 
-            string json = request.downloadHandler.text?.Trim();
-            RankingPage page = json != null && json.StartsWith("[", StringComparison.Ordinal)
-                ? ReadJson<RankingPage>("{\"entries\":" + json + "}")
-                : null;
+            RankingPage page = ReadRowList<RankingPage>(request.downloadHandler.text);
             if (page?.entries == null)
             {
                 completed(null, "서버의 랭킹 응답을 읽을 수 없습니다.");
@@ -214,6 +229,145 @@ public sealed class SupabaseConnection : MonoBehaviour
 
         completed(ranking, null);
     }
+
+    internal IEnumerator LoadSave(Action<CloudSave, string> completed)
+    {
+        if (!TryGetSaveConfiguration(out Uri projectUri, out string apiKey, out Guid userId, out string problem))
+        {
+            completed(null, problem);
+            yield break;
+        }
+
+        yield return ReadSave(projectUri, apiKey, userId, completed);
+    }
+
+    internal IEnumerator UpdateSave(string nickname, int roundScore, int clearedLines, Action<CloudSave, string> completed)
+    {
+        if (!TryGetSaveConfiguration(out Uri projectUri, out string apiKey, out Guid userId, out string problem))
+        {
+            completed(null, problem);
+            yield break;
+        }
+
+        for (int attempt = 0; attempt < SaveAttempts; attempt++)
+        {
+            CloudSave current = null;
+            yield return ReadSave(projectUri, apiKey, userId, (save, error) =>
+            {
+                current = save;
+                problem = error;
+            });
+
+            if (problem != null)
+            {
+                completed(null, problem);
+                yield break;
+            }
+
+            int previousPlays = current?.play_count ?? 0;
+            long totalLines = (long)(current?.total_lines ?? 0) + clearedLines;
+            if (previousPlays == int.MaxValue || totalLines > int.MaxValue)
+            {
+                completed(null, "누적 기록이 저장할 수 있는 범위를 넘었습니다.");
+                yield break;
+            }
+
+            var updated = new CloudSave
+            {
+                nickname = nickname,
+                best_score = Math.Max(current?.best_score ?? 0, roundScore),
+                play_count = previousPlays + 1,
+                total_lines = (int)totalLines
+            };
+
+            bool inserting = current == null;
+            // 판 수가 그대로일 때만 수정해 다른 기기에서 저장한 기록을 덮어쓰지 않는다.
+            string path = inserting
+                ? SavesPath
+                : $"{SavesPath}?user_id=eq.{userId:D}&play_count=eq.{previousPlays}&select={SaveColumns}";
+            using UnityWebRequest request = CreateRequest(projectUri, path, inserting ? UnityWebRequest.kHttpVerbPOST : "PATCH",
+                apiKey, JsonUtility.ToJson(updated), useSession: true);
+            request.SetRequestHeader("Content-Profile", "public");
+            request.SetRequestHeader("Prefer", inserting ? "return=minimal, missing=default" : "return=representation");
+            yield return request.SendWebRequest();
+
+            if (inserting && request.responseCode == 409)
+                continue;
+
+            if (!SaveRequestSucceeded(request))
+            {
+                completed(null, GetSaveFailure(request.responseCode));
+                yield break;
+            }
+
+            if (inserting)
+            {
+                completed(updated, null);
+                yield break;
+            }
+
+            SavePage page = ReadRowList<SavePage>(request.downloadHandler.text);
+            if (page?.entries?.Length == 0)
+                continue;
+
+            if (page?.entries?.Length != 1 || page.entries[0] == null)
+            {
+                completed(null, "서버의 저장 응답을 확인할 수 없습니다.");
+                yield break;
+            }
+
+            completed(page.entries[0], null);
+            yield break;
+        }
+
+        completed(null, "다른 기기에서 기록이 계속 변경되어 저장하지 못했습니다.");
+    }
+
+    private IEnumerator ReadSave(Uri projectUri, string apiKey, Guid userId, Action<CloudSave, string> completed)
+    {
+        string path = $"{SavesPath}?user_id=eq.{userId:D}&select={SaveColumns}";
+        using UnityWebRequest request = CreateRequest(projectUri, path, UnityWebRequest.kHttpVerbGET, apiKey, useSession: true);
+        request.SetRequestHeader("Accept-Profile", "public");
+        yield return request.SendWebRequest();
+
+        if (!SaveRequestSucceeded(request))
+        {
+            completed(null, GetSaveFailure(request.responseCode));
+            yield break;
+        }
+
+        SavePage page = ReadRowList<SavePage>(request.downloadHandler.text);
+        if (page?.entries?.Length == 0)
+            completed(null, null);
+        else if (page?.entries?.Length == 1 && page.entries[0] != null)
+            completed(page.entries[0], null);
+        else
+            completed(null, "서버의 내 기록을 읽을 수 없습니다.");
+    }
+
+    private bool TryGetSaveConfiguration(out Uri projectUri, out string apiKey, out Guid userId, out string problem)
+    {
+        userId = signedInUserId.GetValueOrDefault();
+        if (signedInUserId.HasValue && !string.IsNullOrWhiteSpace(userAccessToken))
+            return TryGetConfiguration(out projectUri, out apiKey, out problem);
+
+        projectUri = null;
+        apiKey = null;
+        problem = "내 기록을 사용하려면 로그인해야 합니다.";
+        return false;
+    }
+
+    private static bool SaveRequestSucceeded(UnityWebRequest request) =>
+        request.result == UnityWebRequest.Result.Success && request.responseCode >= 200 && request.responseCode < 300;
+
+    private static string GetSaveFailure(long status) => status switch
+    {
+        0 => "서버 응답을 확인하지 못했습니다.",
+        401 => "로그인이 만료됐습니다. 다시 로그인해 주세요.",
+        403 => "내 기록에 접근할 권한이 없습니다.",
+        404 => "서버의 내 기록 표를 찾을 수 없습니다.",
+        _ => $"서버에서 요청을 처리하지 못했습니다. (HTTP {status})"
+    };
 
     internal IEnumerator UploadScore(string nickname, int score, Action<string> completed)
     {
@@ -292,6 +446,14 @@ public sealed class SupabaseConnection : MonoBehaviour
         {
             return null;
         }
+    }
+
+    private static T ReadRowList<T>(string json) where T : class
+    {
+        string rows = json?.Trim();
+        return rows != null && rows.StartsWith("[", StringComparison.Ordinal)
+            ? ReadJson<T>("{\"entries\":" + rows + "}")
+            : null;
     }
 
     private static string GetAuthFailure(string errorCode, long status)

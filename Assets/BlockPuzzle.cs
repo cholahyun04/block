@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -23,6 +25,8 @@ public sealed class BlockPuzzle : MonoBehaviour
     private BlockPuzzleHud hud;
     private SupabaseConnection connection;
     private string nickname;
+    private readonly Queue<(int Score, int ClearedLines)> pendingCloudRounds = new();
+    private bool syncingCloudSave;
     private float fallTime;
     private float moveRepeatTime;
     private int moveDirection;
@@ -39,6 +43,7 @@ public sealed class BlockPuzzle : MonoBehaviour
         hud = GetComponent<BlockPuzzleHud>();
         hud.Initialize(StartRound, RefreshRanking, nickname, nicknameFont);
         StartRound();
+        StartCoroutine(SyncCloudSave(loadSavedRecord: true));
     }
 
     private void StartRound()
@@ -57,7 +62,7 @@ public sealed class BlockPuzzle : MonoBehaviour
         if (board == null)
             return;
 
-        boardView.FitCamera();
+        boardView.FitCamera(hud.ProfileBounds);
         hud.Layout(boardView.GetHudTopLeftInViewport(), boardView.GetHudViewportWidth());
     }
 
@@ -111,6 +116,10 @@ public sealed class BlockPuzzle : MonoBehaviour
         if (!board.GameOver)
             return;
 
+        pendingCloudRounds.Enqueue((board.Score, board.ClearedLines));
+        if (!syncingCloudSave)
+            StartCoroutine(SyncCloudSave(loadSavedRecord: false));
+
         if (board.Score <= 0)
         {
             hud.SetRecordStatus("1점부터 기록을 저장합니다.");
@@ -130,6 +139,37 @@ public sealed class BlockPuzzle : MonoBehaviour
             hud.SetRecordStatus(problem == null ? "기록 저장 완료" : $"기록 저장 실패\n{problem}", problem != null);
             RefreshRanking();
         }));
+    }
+
+    private IEnumerator SyncCloudSave(bool loadSavedRecord)
+    {
+        syncingCloudSave = true;
+        if (loadSavedRecord)
+        {
+            hud.SetCloudSaveStatus("내 기록 불러오는 중…");
+            yield return connection.LoadSave(ShowCloudSave);
+        }
+
+        while (pendingCloudRounds.Count > 0)
+        {
+            var round = pendingCloudRounds.Dequeue();
+            hud.SetCloudSaveStatus("내 기록 저장 중…");
+            yield return connection.UpdateSave(nickname, round.Score, round.ClearedLines, ShowCloudSave);
+        }
+
+        syncingCloudSave = false;
+    }
+
+    private void ShowCloudSave(SupabaseConnection.CloudSave save, string problem)
+    {
+        if (problem != null)
+        {
+            hud.SetCloudSaveStatus(problem, failed: true);
+            return;
+        }
+
+        hud.SetCloudSave(save);
+        hud.SetCloudSaveStatus(string.Empty);
     }
 
     private void RefreshRanking()

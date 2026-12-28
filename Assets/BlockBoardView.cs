@@ -103,7 +103,7 @@ public sealed class BlockBoardView : MonoBehaviour
 
     internal static Color GetPieceColor(int colorIndex) => PieceColors[colorIndex];
 
-    internal void FitCamera()
+    internal void FitCamera(Vector2 profileBounds = default)
     {
         float margin = frameThickness + cameraMargin;
         float hudSpace = hudGap + hudWidth;
@@ -114,8 +114,22 @@ public sealed class BlockBoardView : MonoBehaviour
         Vector3 cameraPosition = boardCamera.transform.position;
         cameraPosition.x = transform.position.x + hudSpace / 2f;
         cameraPosition.y = transform.position.y;
+        float size = Mathf.Max(halfHeight, halfWidth / boardCamera.aspect);
+        if (boardCamera.pixelHeight > 0)
+        {
+            float boardLeft = boardCamera.pixelWidth * (0.5f - (halfWidth - cameraMargin) / (2f * size * boardCamera.aspect));
+            float boardTop = boardCamera.pixelHeight * (0.5f - top / (2f * size));
+            if (boardLeft < profileBounds.x && boardTop < profileBounds.y)
+            {
+                // 기록 영역과 판이 겹칠 때만 위쪽 표시 공간을 확보한다.
+                float reserved = Mathf.Clamp(profileBounds.y / boardCamera.pixelHeight, 0f, 0.35f);
+                size = Mathf.Max(size, halfHeight / (1f - reserved));
+                cameraPosition.y += size * reserved;
+            }
+        }
+
         boardCamera.transform.position = cameraPosition;
-        boardCamera.orthographicSize = Mathf.Max(halfHeight, halfWidth / boardCamera.aspect);
+        boardCamera.orthographicSize = size;
     }
 
     internal Vector2 GetHudTopLeftInViewport()
