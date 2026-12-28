@@ -42,4 +42,7 @@
 
 | 파일 | 역할 |
 |---|---|
+| [Assets/BlockBoard.cs](BlockBoard.cs) | 블록 생성, 충돌, 고정, 줄 삭제와 게임 오버 규칙을 처리한다. |
+| [Assets/BlockBoardView.cs](BlockBoardView.cs) | Quad 칸과 테두리를 그리며 카메라 크기와 게임 오버 표시를 관리한다. |
+| [Assets/BlockPuzzle.cs](BlockPuzzle.cs) | 방향키와 Space 입력, 자동 낙하 시간과 화면 갱신을 처리한다. |
 
