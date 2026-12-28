@@ -21,6 +21,7 @@ internal sealed class BlockBoard
     };
 
     private readonly int[,] cells;
+    private readonly int[] lineScores;
     private readonly int[] bag = new int[Shapes.Length];
     private Vector2Int origin;
     private int rotation;
@@ -29,24 +30,38 @@ internal sealed class BlockBoard
     public int Width { get; }
     public int Height { get; }
     public int ActiveColor { get; private set; }
+    public int NextColor { get; private set; }
+    public int Score { get; private set; }
+    public int ClearedLines { get; private set; }
     public bool GameOver { get; private set; }
     public const int BlockSize = 4;
 
-    public BlockBoard(int width, int height)
+    public BlockBoard(int width, int height, int[] lineScores)
     {
         Width = width;
         Height = height;
         cells = new int[height, width];
+        this.lineScores = lineScores;
         for (int index = 0; index < bag.Length; index++)
             bag[index] = index + 1;
 
         nextShape = bag.Length;
+        NextColor = TakeNextColor();
         Spawn();
     }
 
     public int GetColor(int x, int y) => cells[y, x];
 
     public Vector2Int GetActiveCell(int index) => origin + GetOffset(index, rotation);
+
+    public Vector2Int GetNextCell(int index) => Shapes[NextColor - 1][index];
+
+    public float GetFallInterval(float startInterval, float minimumInterval, int linesPerIncrease, float multiplier)
+    {
+        int speedIncreases = ClearedLines / linesPerIncrease;
+        float fastestInterval = Mathf.Min(startInterval, minimumInterval);
+        return fastestInterval + (startInterval - fastestInterval) * Mathf.Pow(multiplier, speedIncreases);
+    }
 
     public bool TryMove(Vector2Int direction)
     {
@@ -78,10 +93,13 @@ internal sealed class BlockBoard
         return false;
     }
 
-    public void StepDown()
+    public bool StepDown()
     {
-        if (!TryMove(Vector2Int.down))
-            LockAndSpawn();
+        if (TryMove(Vector2Int.down))
+            return false;
+
+        LockAndSpawn();
+        return true;
     }
 
     public void HardDrop()
@@ -126,11 +144,15 @@ internal sealed class BlockBoard
             cells[cell.y, cell.x] = ActiveColor;
         }
 
-        ClearFullRows();
+        int cleared = ClearFullRows();
+        ClearedLines += cleared;
+        if (cleared > 0)
+            Score += lineScores[cleared - 1];
+
         Spawn();
     }
 
-    private void ClearFullRows()
+    private int ClearFullRows()
     {
         int writeRow = 0;
         for (int readRow = 0; readRow < Height; readRow++)
@@ -150,9 +172,19 @@ internal sealed class BlockBoard
         }
 
         Array.Clear(cells, writeRow * Width, (Height - writeRow) * Width);
+        return Height - writeRow;
     }
 
     private void Spawn()
+    {
+        ActiveColor = NextColor;
+        NextColor = TakeNextColor();
+        origin = new Vector2Int(Width / 2 - 1, Height - 2);
+        rotation = 0;
+        GameOver = !CanPlace(origin, rotation);
+    }
+
+    private int TakeNextColor()
     {
         // 일곱 종류를 한 번씩 섞어서 같은 종류가 오래 나오지 않는 경우를 줄인다.
         if (nextShape == bag.Length)
@@ -166,9 +198,6 @@ internal sealed class BlockBoard
             nextShape = 0;
         }
 
-        ActiveColor = bag[nextShape++];
-        origin = new Vector2Int(Width / 2 - 1, Height - 2);
-        rotation = 0;
-        GameOver = !CanPlace(origin, rotation);
+        return bag[nextShape++];
     }
 }

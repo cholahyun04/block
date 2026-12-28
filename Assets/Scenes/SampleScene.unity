@@ -434,8 +434,9 @@ GameObject:
   - component: {fileID: 2011010002}
   - component: {fileID: 2011010003}
   - component: {fileID: 2011010004}
+  - component: {fileID: 2011010005}
   m_Layer: 0
-  m_Name: P01 Block Puzzle
+  m_Name: Block Puzzle
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -474,6 +475,8 @@ MonoBehaviour:
   frameThickness: 0.12
   cameraMargin: 1.05
   frameColor: {r: 0.4745098, g: 0.5921569, b: 0.7529412, a: 1}
+  hudGap: 0.75
+  hudWidth: 6
 --- !u!114 &2011010004
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -492,6 +495,25 @@ MonoBehaviour:
   softDropInterval: 0.06
   moveRepeatDelay: 0.16
   moveRepeatInterval: 0.065
+  singleLineScore: 100
+  doubleLineScore: 300
+  tripleLineScore: 500
+  fourLineScore: 800
+  linesPerSpeedIncrease: 10
+  fallIntervalMultiplier: 0.85
+  minimumFallInterval: 0.1
+--- !u!114 &2011010005
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2011010001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4afbc71034654d9b8696f796fb549e36, type: 3}
+  m_Name:
+  m_EditorClassIdentifier:
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

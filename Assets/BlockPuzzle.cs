@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-[RequireComponent(typeof(BlockBoardView))]
+[RequireComponent(typeof(BlockBoardView), typeof(BlockPuzzleHud))]
 public sealed class BlockPuzzle : MonoBehaviour
 {
     [SerializeField, Min(4)] private int width = 10;
@@ -10,19 +10,44 @@ public sealed class BlockPuzzle : MonoBehaviour
     [SerializeField, Min(0.01f)] private float softDropInterval = 0.06f;
     [SerializeField, Min(0.01f)] private float moveRepeatDelay = 0.16f;
     [SerializeField, Min(0.01f)] private float moveRepeatInterval = 0.065f;
+    [SerializeField, Min(0)] private int singleLineScore = 100;
+    [SerializeField, Min(0)] private int doubleLineScore = 300;
+    [SerializeField, Min(0)] private int tripleLineScore = 500;
+    [SerializeField, Min(0)] private int fourLineScore = 800;
+    [SerializeField, Min(1)] private int linesPerSpeedIncrease = 10;
+    [SerializeField, Range(0.1f, 1f)] private float fallIntervalMultiplier = 0.85f;
+    [SerializeField, Min(0.01f)] private float minimumFallInterval = 0.10f;
 
     private BlockBoard board;
     private BlockBoardView boardView;
+    private BlockPuzzleHud hud;
     private float fallTime;
     private float moveRepeatTime;
     private int moveDirection;
 
     private void Start()
     {
-        board = new BlockBoard(width, height);
         boardView = GetComponent<BlockBoardView>();
         boardView.Initialize(width, height);
+        hud = GetComponent<BlockPuzzleHud>();
+        hud.Initialize(StartRound);
+        StartRound();
+    }
+
+    private void StartRound()
+    {
+        board = new BlockBoard(width, height, new[] { singleLineScore, doubleLineScore, tripleLineScore, fourLineScore });
+        fallTime = 0f;
+        moveRepeatTime = 0f;
+        moveDirection = 0;
         boardView.Draw(board);
+        hud.Refresh(board);
+    }
+
+    private void LateUpdate()
+    {
+        boardView.FitCamera();
+        hud.Layout(boardView.GetHudTopLeftInViewport(), boardView.GetHudViewportWidth());
     }
 
     private void Update()
@@ -46,6 +71,7 @@ public sealed class BlockPuzzle : MonoBehaviour
                 board.HardDrop();
                 fallTime = 0f;
                 boardView.Draw(board);
+                hud.Refresh(board);
                 return;
             }
 
@@ -54,10 +80,12 @@ public sealed class BlockPuzzle : MonoBehaviour
         }
 
         fallTime += elapsed;
-        float interval = softDrop ? softDropInterval : fallInterval;
+        float automaticInterval = board.GetFallInterval(fallInterval, minimumFallInterval, linesPerSpeedIncrease, fallIntervalMultiplier);
+        float interval = softDrop ? Mathf.Min(softDropInterval, automaticInterval) : automaticInterval;
         if (softDropPressed || fallTime >= interval)
         {
-            board.StepDown();
+            if (board.StepDown())
+                hud.Refresh(board);
             fallTime = 0f;
             changed = true;
         }

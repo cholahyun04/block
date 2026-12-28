@@ -23,12 +23,12 @@ public sealed class BlockBoardView : MonoBehaviour
     [SerializeField, Min(0.01f)] private float frameThickness = 0.12f;
     [SerializeField, Min(0.1f)] private float cameraMargin = 1.05f;
     [SerializeField] private Color frameColor = new Color32(121, 151, 192, 255);
+    [SerializeField, Min(0.1f)] private float hudGap = 0.75f;
+    [SerializeField, Min(1f)] private float hudWidth = 6f;
 
     private MeshRenderer[,] cellRenderers;
     private Material quadMaterial;
     private MaterialPropertyBlock colorProperties;
-    private GUIStyle gameOverStyle;
-    private bool gameOver;
     private float boardWidth;
     private float boardHeight;
 
@@ -69,8 +69,7 @@ public sealed class BlockBoardView : MonoBehaviour
                 SetColor(cellRenderers[x, y], PieceColors[board.GetColor(x, y)]);
         }
 
-        gameOver = board.GameOver;
-        if (gameOver)
+        if (board.GameOver)
             return;
 
         for (int index = 0; index < BlockBoard.BlockSize; index++)
@@ -102,39 +101,30 @@ public sealed class BlockBoardView : MonoBehaviour
         quadRenderer.SetPropertyBlock(colorProperties);
     }
 
-    private void LateUpdate()
-    {
-        if (cellRenderers != null)
-            FitCamera();
-    }
+    internal static Color GetPieceColor(int colorIndex) => PieceColors[colorIndex];
 
-    private void FitCamera()
+    internal void FitCamera()
     {
         float margin = frameThickness + cameraMargin;
-        float halfWidth = boardWidth / 2f + margin;
-        float halfHeight = boardHeight / 2f + margin;
+        float hudSpace = hudGap + hudWidth;
+        float halfWidth = (boardWidth + hudSpace) / 2f + margin;
+        float top = boardHeight / 2f + frameThickness;
+        float hudHeight = hudWidth * BlockPuzzleHud.SidebarHeightPerWidth;
+        float halfHeight = Mathf.Max(top, hudHeight - top) + cameraMargin;
+        Vector3 cameraPosition = boardCamera.transform.position;
+        cameraPosition.x = transform.position.x + hudSpace / 2f;
+        cameraPosition.y = transform.position.y;
+        boardCamera.transform.position = cameraPosition;
         boardCamera.orthographicSize = Mathf.Max(halfHeight, halfWidth / boardCamera.aspect);
     }
 
-    private void OnGUI()
+    internal Vector2 GetHudTopLeftInViewport()
     {
-        if (!gameOver || Event.current.type != EventType.Repaint)
-            return;
-
-        gameOverStyle ??= new GUIStyle(GUI.skin.label)
-        {
-            alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold,
-            normal = { textColor = Color.white }
-        };
-
-        float width = Mathf.Min(280f, Screen.width * 0.84f);
-        var panel = new Rect((Screen.width - width) / 2f, Screen.height / 2f - 34f, width, 68f);
-        gameOverStyle.fontSize = Mathf.Clamp(Mathf.RoundToInt(width / 10f), 12, 28);
-        GUI.DrawTexture(panel, Texture2D.whiteTexture, ScaleMode.StretchToFill, false, 0f,
-            new Color32(14, 21, 35, 245), 0f, 8f);
-        GUI.Label(panel, "GAME OVER", gameOverStyle);
+        Vector3 topLeft = transform.position + new Vector3(boardWidth / 2f + frameThickness + hudGap, boardHeight / 2f + frameThickness);
+        return boardCamera.WorldToViewportPoint(topLeft);
     }
+
+    internal float GetHudViewportWidth() => hudWidth / (2f * boardCamera.orthographicSize * boardCamera.aspect);
 
     private void OnDestroy()
     {
