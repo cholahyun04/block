@@ -22,6 +22,7 @@ public sealed class BlockPuzzleHud : MonoBehaviour
     private Text scoreValue;
     private Text linesValue;
     private Text finalScoreValue;
+    private Text recordStatus;
     private Font font;
 
     internal void Initialize(UnityAction restart, string nickname, Font nicknameFont)
@@ -46,7 +47,7 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         playerName.rectTransform.sizeDelta = new Vector2(-32f, 34f);
 
         BuildSidebar(canvasRoot);
-        BuildResultScreen(canvasRoot, restart);
+        BuildResultScreen(canvasRoot, restart, nicknameFont);
     }
 
     internal void Layout(Vector2 sidebarTopLeft, float sidebarViewportWidth)
@@ -55,8 +56,14 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         float sidebarScale = Screen.width * sidebarViewportWidth / SidebarWidth;
         sidebar.localScale = new Vector3(sidebarScale, sidebarScale, 1f);
 
-        float resultScale = Mathf.Min(1.6f, Mathf.Min(Screen.width / 420f, Screen.height / 330f));
+        float resultScale = Mathf.Min(1.6f, Mathf.Min(Screen.width / 420f, Screen.height / 380f));
         resultCard.localScale = new Vector3(resultScale, resultScale, 1f);
+    }
+
+    internal void SetRecordStatus(string message, bool failed = false)
+    {
+        recordStatus.text = message;
+        recordStatus.color = failed ? new Color32(255, 168, 163, 255) : LabelColor;
     }
 
     internal void Refresh(BlockBoard board)
@@ -111,7 +118,7 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         }
     }
 
-    private void BuildResultScreen(RectTransform canvasRoot, UnityAction restart)
+    private void BuildResultScreen(RectTransform canvasRoot, UnityAction restart, Font koreanFont)
     {
         resultBackdrop = CreateImage("Result Backdrop", canvasRoot, 0, 0, 0, 0, new Color32(7, 12, 22, 218));
         resultBackdrop.raycastTarget = true;
@@ -119,7 +126,7 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         resultBackdrop.rectTransform.anchorMax = Vector2.one;
         resultBackdrop.rectTransform.offsetMin = resultBackdrop.rectTransform.offsetMax = Vector2.zero;
 
-        resultCard = CreateImage("Result Card", resultBackdrop.rectTransform, 0, 0, 372, 270, PanelColor).rectTransform;
+        resultCard = CreateImage("Result Card", resultBackdrop.rectTransform, 0, 0, 372, 320, PanelColor).rectTransform;
         resultCard.anchorMin = resultCard.anchorMax = new Vector2(0.5f, 0.5f);
         resultCard.pivot = new Vector2(0.5f, 0.5f);
         resultCard.anchoredPosition = Vector2.zero;
@@ -127,8 +134,12 @@ public sealed class BlockPuzzleHud : MonoBehaviour
         CreateLabel("GAME OVER", resultCard, 24, 25, 324, 46, 34, Color.white, true);
         CreateLabel("FINAL SCORE", resultCard, 24, 90, 324, 24, 20, LabelColor, true);
         finalScoreValue = CreateLabel("0", resultCard, 24, 118, 324, 60, 48, Color.white, true);
+        recordStatus = CreateLabel(string.Empty, resultCard, 24, 180, 324, 58, 17, LabelColor, true);
+        recordStatus.gameObject.name = "Record Status";
+        recordStatus.font = koreanFont;
+        recordStatus.fontStyle = FontStyle.Normal;
 
-        Image buttonImage = CreateImage("Restart Button", resultCard, 26, 194, 320, 52, AccentColor);
+        Image buttonImage = CreateImage("Restart Button", resultCard, 26, 244, 320, 52, AccentColor);
         buttonImage.raycastTarget = true;
         Button button = buttonImage.gameObject.AddComponent<Button>();
         button.targetGraphic = buttonImage;

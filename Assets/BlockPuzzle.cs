@@ -21,15 +21,19 @@ public sealed class BlockPuzzle : MonoBehaviour
     private BlockBoard board;
     private BlockBoardView boardView;
     private BlockPuzzleHud hud;
+    private SupabaseConnection connection;
+    private string nickname;
     private float fallTime;
     private float moveRepeatTime;
     private int moveDirection;
 
-    internal void BeginSession(string nickname, Font nicknameFont)
+    internal void BeginSession(string nickname, Font nicknameFont, SupabaseConnection connection)
     {
         if (board != null)
             return;
 
+        this.nickname = nickname;
+        this.connection = connection;
         boardView = GetComponent<BlockBoardView>();
         boardView.Initialize(width, height);
         hud = GetComponent<BlockPuzzleHud>();
@@ -45,6 +49,7 @@ public sealed class BlockPuzzle : MonoBehaviour
         moveDirection = 0;
         boardView.Draw(board);
         hud.Refresh(board);
+        hud.SetRecordStatus(string.Empty);
     }
 
     private void LateUpdate()
@@ -77,7 +82,7 @@ public sealed class BlockPuzzle : MonoBehaviour
                 board.HardDrop();
                 fallTime = 0f;
                 boardView.Draw(board);
-                hud.Refresh(board);
+                RefreshAfterLock();
                 return;
             }
 
@@ -91,13 +96,35 @@ public sealed class BlockPuzzle : MonoBehaviour
         if (softDropPressed || fallTime >= interval)
         {
             if (board.StepDown())
-                hud.Refresh(board);
+                RefreshAfterLock();
             fallTime = 0f;
             changed = true;
         }
 
         if (changed)
             boardView.Draw(board);
+    }
+
+    private void RefreshAfterLock()
+    {
+        hud.Refresh(board);
+        if (!board.GameOver)
+            return;
+
+        if (board.Score <= 0)
+        {
+            hud.SetRecordStatus("1점부터 기록을 저장합니다.");
+            return;
+        }
+
+        BlockBoard finishedBoard = board;
+        hud.SetRecordStatus("기록 저장 중…");
+        StartCoroutine(connection.UploadScore(nickname, finishedBoard.Score, problem =>
+        {
+            // 새 판을 시작한 뒤에는 이전 판의 저장 응답을 화면에 표시하지 않는다.
+            if (board == finishedBoard)
+                hud.SetRecordStatus(problem == null ? "기록 저장 완료" : $"기록 저장 실패\n{problem}", problem != null);
+        }));
     }
 
     private bool MoveHorizontally(Keyboard keyboard, float elapsed)

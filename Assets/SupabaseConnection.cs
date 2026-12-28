@@ -10,6 +10,7 @@ public sealed class SupabaseConnection : MonoBehaviour
     private const string PublishableKeyPrefix = "sb_publishable_";
     private const string SignUpPath = "/auth/v1/signup";
     private const string SignInPath = "/auth/v1/token?grant_type=password";
+    private const string ScoresPath = "/rest/v1/scores";
 
     [SerializeField, InspectorName("Project URL"), Tooltip("Supabase 프로젝트의 기본 HTTPS 주소")]
     private string projectUrl;
@@ -54,6 +55,13 @@ public sealed class SupabaseConnection : MonoBehaviour
         public string access_token;
         public AuthUser user;
         public string error_code;
+    }
+
+    [Serializable]
+    private sealed class ScoreRecord
+    {
+        public string nickname;
+        public int score;
     }
 
     private IEnumerator Start()
@@ -115,6 +123,52 @@ public sealed class SupabaseConnection : MonoBehaviour
             userAccessToken = response.access_token;
             string nickname = response.user.user_metadata?.nickname;
             completed(string.IsNullOrWhiteSpace(nickname) ? "플레이어" : nickname.Trim(), null);
+        });
+    }
+
+    internal IEnumerator UploadScore(string nickname, int score, Action<string> completed)
+    {
+        if (score <= 0)
+        {
+            completed("저장할 점수가 없습니다.");
+            yield break;
+        }
+
+        if (string.IsNullOrWhiteSpace(userAccessToken))
+        {
+            completed("기록을 저장하려면 로그인해야 합니다.");
+            yield break;
+        }
+
+        if (!TryGetConfiguration(out Uri projectUri, out string apiKey, out string problem))
+        {
+            completed(problem);
+            yield break;
+        }
+
+        var record = new ScoreRecord { nickname = nickname, score = score };
+        using UnityWebRequest request = CreateRequest(projectUri, ScoresPath, UnityWebRequest.kHttpVerbPOST, apiKey,
+            JsonUtility.ToJson(record), useSession: true);
+        // id, user_id, created_at은 표에 설정된 기본값으로 채운다.
+        request.SetRequestHeader("Content-Profile", "public");
+        request.SetRequestHeader("Prefer", "return=minimal, missing=default");
+        yield return request.SendWebRequest();
+
+        if (request.result == UnityWebRequest.Result.Success && request.responseCode >= 200 && request.responseCode < 300)
+        {
+            completed(null);
+            yield break;
+        }
+
+        completed(request.responseCode switch
+        {
+            0 => "서버 응답을 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.",
+            401 => "로그인이 만료되었거나 인증에 실패했습니다. 다시 로그인해 주세요.",
+            403 => "점수 표에 기록을 추가할 권한이 없습니다.",
+            404 => "서버에서 점수 표(scores)를 찾을 수 없습니다.",
+            429 => "요청이 너무 많아 지금 저장할 수 없습니다.",
+            >= 500 => "점수 서버에서 오류가 발생했습니다.",
+            _ => $"서버가 기록을 받아들이지 않았습니다. (HTTP {request.responseCode})"
         });
     }
 

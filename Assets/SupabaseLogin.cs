@@ -88,7 +88,7 @@ public sealed class SupabaseLogin : MonoBehaviour
 
             passwordField.value = string.Empty;
             document.enabled = false;
-            puzzle.BeginSession(nickname, koreanFont);
+            puzzle.BeginSession(nickname, koreanFont, connection);
         }));
     }
 
